@@ -79,3 +79,13 @@ test("POST /api/reno", async () => {
   );
   assert.equal((await post("/api/reno", { actions: ["bad"] })).status, 400);
 });
+
+test("应用实例：HTTP 请求头、中文作业与固定分段", async () => {
+  assert.equal((await fetch(base + "/upload.js")).status, 200);
+  const res = await post("/api/simulate", {example:"report", mode:"normal"});
+  const {request, events} = await res.json();
+  assert.match(request, /^POST \/assignment\/report.txt HTTP\/1.1/);
+  assert.match(request, /计算机网络实验报告/);
+  assert.equal(Buffer.from(events.find(e=>e.payload).payload).length, 128);
+  assert.equal((await post("/api/simulate", {example:"report", mss:64})).status, 400);
+});

@@ -249,3 +249,33 @@ test("非法参数抛出 RangeError", () => {
   for (const bad of [{ w: 0 }, { mss: 0 }, { n: 0 }, { rtt: 0 }, { rto: 40, rtt: 40 }, { w: 33 }, { mss: 2000 }])
     assert.throws(() => simulate(bad), RangeError);
 });
+
+for (const example of ["report", "upload"]) {
+  test(example + "：实际字节、丢失重发、校验和与重组", () => {
+    for (let drop = 1; drop <= 12; drop++) {
+      const { request, events } = simulate({ example, mode: "fast", drop });
+      const source = Buffer.from(request);
+      assert.equal(source.length, 1536);
+      assert.equal(source.indexOf("\r\n\r\n"), 124);
+      assert.match(request, /Content-Length: 1408\r\n/);
+      const lost = events.find(e => e.lost);
+      const retry = events.find(e => e.retry);
+      assert.equal(lost.k, drop - 1);
+      assert.deepEqual(segment(lost).bytes, segment(retry).bytes);
+      const parts = [];
+      for (const e of events) {
+        const p = segment(e);
+        if (!e.len) {
+          if (p) assert.equal(p.bytes.length, 32);
+          continue;
+        }
+        assert.equal(p.receive.sum, 65535);
+        assert.notEqual(segment(e, true).receive.sum, 65535);
+        const body = Buffer.from(p.bytes.slice(32));
+        assert.deepEqual(body, source.subarray(e.seq - 101, e.seq - 101 + e.len));
+        if (!e.lost) parts[e.k] = body;
+      }
+      assert.deepEqual(Buffer.concat(parts), source);
+    }
+  });
+}

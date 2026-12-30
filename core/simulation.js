@@ -4,6 +4,7 @@ const { TcpEndpoint } = require("./tcp-endpoint.js");
 const { TcpChannel } = require("./tcp-channel.js");
 const { TcpSegment, TCP_FLAGS } = require("./tcp-segment.js");
 
+const { request, submission } = require("./upload.js");
 const MSL = 60000;
 const CLIENT_ISS = 100;
 const SERVER_ISS = 500;
@@ -52,6 +53,11 @@ class Simulation {
     });
     this.channel = new TcpChannel({ mode, drop, rate, seed, rtt });
 
+    if (options.example === "upload" || options.example === "report") {
+      if (mss !== 128 || n !== 12) throw new RangeError("上传示例固定为 12 段，每段 128 B");
+      this.upload = Buffer.from(options.example === "report" ? submission : request);
+      if (this.upload.length !== n * mss) throw new Error("请求长度与分段配置不符");
+    }
     this.events = [];
     this.queue = [];
     this.order = 0;
@@ -74,6 +80,10 @@ class Simulation {
 
   // 发送报文段：首次发送由信道决定是否丢失；到达时间为 now + RTT/2
   transmit(from, seg, meta) {
+    if (this.upload && meta.kind === "data") {
+      const start = meta.k * this.mss;
+      seg.payload = this.upload.subarray(start, start + this.mss);
+    }
     const lost = this.channel.isLost(seg, meta);
     const time = this.now + this.channel.delay;
     if (lost) this.push({ type: "lost", time, from, seg, meta });
@@ -199,6 +209,7 @@ class Simulation {
         this.label(meta.k) + "在路由器处丢失，接收端未收到该段。",
         this.mss,
         {
+          ...(this.upload && { payload: Array.from(seg.payload) }),
           k: meta.k,
           len: this.mss,
           lost: true,
@@ -282,6 +293,7 @@ class Simulation {
           c.seqOf(s.rcvNxt) +
           "。";
       this.record(time, 1, flag, seg.seq, seg.ack, seg.flags, note, this.mss, {
+        ...(this.upload && { payload: Array.from(seg.payload) }),
         k,
         len: this.mss,
         lost: false,
@@ -605,6 +617,7 @@ class Simulation {
     const { n, w, mss, rtt, rto } = this;
     const duration = this.dataEnd - this.dataStart;
     return {
+      ...(this.upload && { request: this.upload.toString() }),
       events: this.events,
       n,
       w,

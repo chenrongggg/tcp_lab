@@ -78,8 +78,9 @@ class TcpSegment {
 function segment(r, flip = false) {
   if (!r.dir) return null;
   const [src, dst] = r.dir === 1 ? TCP_HOSTS : [...TCP_HOSTS].reverse();
-  const payload = [];
-  for (let n = 0; n < r.len; n++) payload.push(65 + ((r.seq - 101 + n) % 26));
+  const payload = r.payload != null
+    ? Uint8Array.from(r.payload)
+    : Uint8Array.from({ length: r.len }, (_, n) => 65 + ((r.seq - 101 + n) % 26));
   const seg = new TcpSegment({
     srcIp: src.ip,
     dstIp: dst.ip,

@@ -8,6 +8,7 @@
 <main>
 <section class="hero"><p class="eyebrow">计算机网络课程设计　·　课题三　传输层工作机制分析</p><h1 id="title"></h1><p class="lede" id="lede"></p></section>
 <div id="settings" class="dock">
+<label>传输内容<select id="example"><option value="report">HTTP 提交实验报告</option><option value="upload">HTTP 温度上报</option><option value="plain">通用字节流</option></select></label>
 <label>实验场景<select id="mode"><option value="normal">正常传输</option><option value="fast">指定段丢失</option><option value="timeout">超时重传</option><option value="syn">首次 SYN 丢失</option><option value="fin">末次 ACK 丢失</option></select></label>
 <label id="dropWrap">丢失段<select id="drop"></select></label>
 <label>窗口<select id="w"><option>2</option><option>4</option><option selected>6</option><option>8</option></select></label>
@@ -20,14 +21,34 @@
 <div class="stageHead"><b>实时拓扑</b><span class="mono" id="stamp"></span><div id="phase"></div></div>
 <div id="network"></div>
 <div id="playbar"><button id="play"></button><button id="prev" aria-label="上一步" title="上一步"></button><button id="next" aria-label="下一步" title="下一步"></button><button id="reset" title="重置" aria-label="重置"></button><input type="range" min="0" id="seek" aria-label="事件进度"><code id="count"></code><select id="speed" aria-label="播放速度"><option>0.5×</option><option selected>1×</option><option>2×</option><option>4×</option></select></div>
+<div id="stepInfo">
+  <div class="uploadRow"><strong id="stepName"></strong><span id="direction"></span><b id="outcome"></b>
+    <button id="injectLoss" hidden>模拟本段丢失</button><button id="failJump" hidden>跳到丢包</button><button id="recoverPart" hidden>跳到补发</button></div>
+  <div class="stepColumns">
+    <div><b id="tcpFields"></b><pre id="stepBody"></pre>
+      <details id="wireDetails"><summary>查看 TCP 原始字节</summary><pre id="wireBytes"></pre></details>
+    </div>
+    <div><p id="effect"></p><div id="risk"><b id="riskTitle"></b><span id="consequence"></span></div></div>
+  </div>
+</div>
+<div id="upload" hidden>
+<div class="uploadRow"><strong id="caseTitle"></strong><code id="casePath"></code><span id="progressText"></span><button id="compare">查看收发原文</button></div>
+<div id="pieces"></div>
+</div>
 </section>
+<dialog id="comparison"><form method="dialog"><button style="float:right">关闭</button></form>
+<h2>HTTP 请求重组</h2><p>192.168.1.10:49152 → 192.168.2.20:8080</p>
+<p id="match"></p><div class="streams"><div>客户端 · 完整请求<pre id="original"></pre></div><div>服务器 · 连续收到的字节<pre id="assembled"></pre></div></div>
+<a id="saveFile" hidden>下载重组后的文件</a>
+</dialog>
 <div id="view"></div>
 <footer>TCP Lab　·　教学仿真　/　协议核心由本地 Node.js 服务运行，页面按后端返回的事件快照回放，时间戳为模型时钟。</footer>
 </main>
 <dialog id="help"><form method="dialog"><button style="float:right">关闭</button></form><h2>实验指南</h2>
+<h3>应用实例 · 提交实验报告</h3>点击第 1 段查看请求头，第 2 段起为文件正文。选择指定段丢失，观察乱序缓存，跳到补发后对照收发原文。这里只模拟请求方向，不实际上传文件或模拟 HTTP 响应。切换通用字节流可自由调整段长。
 <h3>01　连接与逐跳转发</h3>点播放或按空格，左右键单步。选中握手第 2 步，查看双端不同的状态；点击设备了解转发行为。切到末次 ACK 丢失后点连接释放，观察 FIN 再发。
 <h3>02　滑动窗口与报文</h3>选择指定段丢失、窗口 6、段长 128 B，在滑动窗口中跳到首次缺口。查看乱序缓存，然后切到报文分析，点击字段对照字节，在校验和页翻转一位。
 <h3>03　重传与性能</h3>同样丢失第 2 段，比较窗口 4 和 6 时两种重传路径。拥塞控制页手动触发两类丢包，再到性能对比页导出实验数据。
 <p>每次切换场景或参数都会向后端重新请求一条轨迹。窗口以 MSS 为单位，每段载荷等于一个 MSS。RTO 为固定超时阈值，MSL 取 60 秒。端点显示每步结束状态。</p></dialog>
 <dialog id="route"><form method="dialog"><button style="float:right">关闭</button></form><div id="routeText"></div></dialog><dialog id="editor"><form method="dialog"><button style="float:right">关闭</button></form><div id="editorBody"></div></dialog>
-<script src="/core/tcp-segment.js"></script><script src="/visual.js"></script><script src="/inspect.js"></script><script src="/experiments.js"></script><script src="/app.js"></script></body></html>
+<script src="/core/tcp-segment.js"></script><script src="/visual.js"></script><script src="/inspect.js"></script><script src="/experiments.js"></script><script src="/upload.js"></script><script src="/app.js"></script></body></html>

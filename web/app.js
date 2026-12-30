@@ -39,7 +39,7 @@ function setNotice(text) {
   }
 }
 function setBusy(on) {
-  for (const id of ["play", "prev", "next", "reset", "seek"])
+  for (const id of ["play", "prev", "next", "reset", "seek", "injectLoss"])
     $(id).disabled = on;
   if (!on && run) {
     $("prev").disabled = !index;
@@ -250,6 +250,7 @@ function show(i, auto = false) {
   $("seek").value = i;
   $("play").innerHTML = auto ? icon(10) + "暂停" : icon(9) + "播放";
   motion = topology(e);
+  renderUpload(e);
   clock = $("count").animate([{ opacity: 1 }, { opacity: 1 }], 2200);
   clock.onfinish = () => {
     if (playing) {
@@ -265,7 +266,11 @@ function speed() {
     if (a) a.playbackRate = parseFloat($("speed").value);
 }
 // 向后端请求一次仿真结果；快速连续切换参数时只采用最后一次请求的响应
-async function rebuild() {
+async function rebuild(focusLoss = false) {
+  pause();
+  const upload = $("example").value !== "plain";
+  $("mss").disabled = upload;
+  if (upload) $("mss").value = "128 B";
   $("dropWrap").hidden = $("mode").value !== "fast";
   const token = ++requestSeq;
   setNotice("");
@@ -275,6 +280,7 @@ async function rebuild() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        example: $("example").value,
         mode: $("mode").value,
         drop: val("drop"),
         mss: val("mss"),
@@ -294,8 +300,9 @@ async function rebuild() {
     run = data;
     filter = "all";
     show(
+      focusLoss === true ? Math.max(0, run.events.findIndex(x => x.lost)) :
       page === 1
-        ? 3
+        ? run.events.findIndex(x => x.len)
         : page === 2
           ? Math.max(
               0,
@@ -348,7 +355,7 @@ $("drop").innerHTML = Array.from(
   (_, i) => "<option>" + (i + 1) + "</option>",
 ).join("");
 $("drop").value = "2";
-$("settings").onchange = rebuild;
+$("settings").onchange = () => rebuild();
 $("guide").onclick = () => {
   pause();
   $("help").showModal();
@@ -415,6 +422,7 @@ document.addEventListener("click", (ev) => {
 });
 document.onkeydown = (e) => {
   if (
+    $("comparison").open ||
     $("editor").open ||
     $("route").open ||
     $("help").open ||

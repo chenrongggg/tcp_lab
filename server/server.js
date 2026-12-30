@@ -13,6 +13,7 @@ const STATIC = {
   "/visual.js": { file: "web/visual.js", type: "text/javascript; charset=utf-8" },
   "/inspect.js": { file: "web/inspect.js", type: "text/javascript; charset=utf-8" },
   "/experiments.js": { file: "web/experiments.js", type: "text/javascript; charset=utf-8" },
+  "/upload.js": { file: "web/upload.js", type: "text/javascript; charset=utf-8" },
   "/app.js": { file: "web/app.js", type: "text/javascript; charset=utf-8" },
   "/core/tcp-segment.js": {
     file: "core/tcp-segment.js",

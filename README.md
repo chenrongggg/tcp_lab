@@ -12,6 +12,18 @@ node server/server.js
 
 浏览器打开 <http://localhost:3000>（端口可用环境变量 `PORT` 修改）。
 
+## 演示一次提交实验报告
+
+默认应用示例通过 HTTP/1.1 POST 提交 report.txt。第 1 段是 128 B 请求头，第 2 至 12 段是 1,408 B 的 UTF-8 正文。这里模拟单向请求，服务器返回 TCP 确认，不包含 HTTP 应用响应或实际文件上传。
+
+1. 在连接全流程中单步查看三次握手，展开 TCP 原始字节。控制段载荷为 0 B。
+2. 点击第 1 段读请求行，点第 2 段读报告标题，点“模拟本段丢失”。此时服务器只能按序读取请求头。
+3. 单步观察乱序缓存及重复确认，或点“跳到补发”。窗口 6、丢第 2 段时，缺口补齐后应答从 ACK 229 跳到 ACK 869。
+4. 继续到接收完毕，点“查看收发原文”。两端逐字节一致后可下载重组的文件。TCP 按字节切分，跨段汉字在单段预览中用省略号标记。
+5. 跳到连接释放，在第四次挥手模拟 ACK 丢失，观察服务器重发 FIN 和客户端再次确认。
+
+传输内容可切换为温度 CSV 或通用字节流。两个具体案例固定 12 × 128 B，通用字节流可自选段长。首次 SYN、指定数据段和末次 ACK 支持现场注入丢失，其他报文的“如果本段丢失”仅作原理解释。
+
 ## 测试
 
 ```bash
@@ -37,9 +49,11 @@ node --test tests/core.cjs tests/api.cjs
 
 | 接口 | 请求 | 返回 |
 |---|---|---|
-| `POST /api/simulate` | `{ mode, drop, mss, w, rtt, rto, rate, seed }` | `{ events, n, w, mss, rtt, rto, duration, retries, fast, efficiency, goodput }` |
+| `POST /api/simulate` | `{ example?, mode, drop, mss, w, rtt, rto, rate, seed }` | `{ events, n, w, mss, rtt, rto, duration, retries, fast, efficiency, goodput }` |
 | `POST /api/benchmark` | `{ configs?: [[丢包率%, 窗口, RTT ms], ...] }` | `{ columns, rows }` |
 | `POST /api/reno` | `{ actions: ["ok" \| "dup" \| "timeout", ...] }` | `[{ cwnd, ssthresh, state }, ...]` |
+
+示例参数 `example` 取 `report` 或 `upload` 时额外返回 `request` 原文与各数据事件的 `payload` 字节数组。省略或传 `plain` 沿用通用模式。
 
 参数超出模型范围时返回 400 和 `{ error }`。
 

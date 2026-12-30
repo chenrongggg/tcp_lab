@@ -98,6 +98,10 @@ function topology(e) {
         : [50, 50];
   if (e.lost) pos.splice(2, 3, 50);
   if (e.lost) $("packet").textContent = "× " + e.flag;
+  if (e.payload) {
+    const label = e.k === 0 ? "HTTP 头" : "正文";
+    $("packet").textContent = (e.lost ? "× " : e.retry ? "补发 " : "") + label + " #" + (e.k + 1);
+  }
   if (e.dir) {
     const trail = document.createElement("span");
     trail.id = "trail";

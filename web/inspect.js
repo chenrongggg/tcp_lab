@@ -222,6 +222,7 @@ function compute() {
     const data = new TextEncoder().encode($("payload").value);
     const p = segment({
       ...currentEvent(),
+      payload: undefined,
       seq: get("seq"),
       ack: get("ack"),
       bits: get("bits"),
