@@ -1,0 +1,50 @@
+# TCP Lab · 课题三 传输层工作机制分析
+
+TCP 协议交互式仿真系统。后端由客户端端点、服务端端点、网络信道和仿真器对象实现 TCP 的连接管理、编号确认、重传、报文段编码与校验和；前端为浏览器界面，按步骤展示协议过程。
+
+## 运行
+
+需要 Node.js 18 及以上、Chrome 或 Edge 等现代浏览器，无需安装依赖，无需联网。
+
+```bash
+node server/server.js
+```
+
+浏览器打开 <http://localhost:3000>（端口可用环境变量 `PORT` 修改）。
+
+## 测试
+
+```bash
+node --test tests/core.cjs tests/api.cjs
+```
+
+- `tests/golden.json`：176 组输入的行为基准，核心结果必须与它逐字段一致。只有确认要改变协议行为时才运行 `node tests/regen-golden.cjs` 重新生成。
+- `tests/cases.cjs`：行为基准的输入矩阵。
+- `tests/core.cjs`：核心测试（标准轨迹回归、各场景、穷举、报文段、端点、信道）。
+- `tests/api.cjs`：后端接口测试。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `core/` | 协议核心：`tcp-segment.js`（报文段与校验和，前后端共用）、`tcp-endpoint.js`（端点）、`tcp-channel.js`（信道）、`simulation.js`（仿真器）、`reno.js`（拥塞模型）、`benchmark.js`（性能对照）、`index.js`（导出） |
+| `server/server.js` | 后端服务：静态资源与 `/api/simulate`、`/api/benchmark`、`/api/reno` 接口，只使用 Node.js 内置模块 |
+| `web/` | 前端页面与脚本：`page.html`、`style.css`、`visual.js`、`inspect.js`、`experiments.js`、`app.js` |
+| `tests/` | 自动化测试与标准轨迹 |
+| `docs/` | 重构前的旧版说明与数据，仅作存档，内容可能已过时 |
+
+## 接口
+
+| 接口 | 请求 | 返回 |
+|---|---|---|
+| `POST /api/simulate` | `{ mode, drop, mss, w, rtt, rto, rate, seed }` | `{ events, n, w, mss, rtt, rto, duration, retries, fast, efficiency, goodput }` |
+| `POST /api/benchmark` | `{ configs?: [[丢包率%, 窗口, RTT ms], ...] }` | `{ columns, rows }` |
+| `POST /api/reno` | `{ actions: ["ok" \| "dup" \| "timeout", ...] }` | `[{ cwnd, ssthresh, state }, ...]` |
+
+参数超出模型范围时返回 400 和 `{ error }`。
+
+## 模型边界
+
+- 场景：`normal` 正常传输、`fast` 指定段丢失、`timeout` 超时重传、`syn` 首次 SYN 丢失、`fin` 末次 ACK 丢失、`bench` 按概率丢包的性能实验。
+- 确认方式：顺序到达的数据不逐段确认，每批全部处理完后合并为一个累计确认；乱序到达的段立即回重复确认，确认号停在缺口处；已挂起的累计确认在本批结束时照常补发。
+- 教学简化：固定初始序号 100 和 500；固定 RTO；按批发送，整批确认后再发下一批；仅首次发送可能丢失，重传必达；默认只模拟客户端向服务端发送数据；仿真时间经过压缩，不能当作真实网络测量值。
