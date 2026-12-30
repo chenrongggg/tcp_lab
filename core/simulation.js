@@ -67,7 +67,6 @@ class Simulation {
     this.obs = { next: 0, retries: 0, fast: 0 };
     this.dataStart = null;
     this.dataEnd = null;
-    this.serverFinSent = false;
   }
 
   // ---------- 事件队列 ----------
@@ -173,6 +172,7 @@ class Simulation {
   }
 
   handle(ev) {
+    if (ev.type === "app-close") return this.sendServerFin(false);
     if (ev.type === "lost") return this.handleLost(ev);
     if (ev.type === "timer") return this.handleTimer(ev);
     if (ev.type === "msl") return this.handleMsl();
@@ -185,6 +185,18 @@ class Simulation {
 
   handleLost(ev) {
     const { seg, meta } = ev;
+    const control = {
+      synack: ["SYN + ACK", "客户端未收到应答，服务器仍在等待第三次握手。"],
+      "handshake-ack": ["ACK", "客户端已建立连接，服务器还未收到确认。"],
+      fin: ["FIN + ACK", "客户端已停止发送，服务器还不知道客户端要关闭。"],
+      "fin-ack": ["ACK", "客户端未收到对 FIN 的确认。服务器仍然可以自行关闭。"],
+      "fin-server": ["FIN + ACK", "客户端没有收到服务器的 FIN，无法发送最后的 ACK。"],
+    }[meta.kind];
+    if (control) {
+      this.record(ev.time, ev.from === "client" ? 1 : -1, control[0],
+        seg.seq, seg.ack, seg.flags, control[1], 0, { lost: true });
+      return;
+    }
     if (meta.kind === "syn") {
       this.record(
         ev.time,
@@ -242,6 +254,7 @@ class Simulation {
     const c = this.client,
       s = this.server;
     if (meta.kind === "syn") {
+      const duplicate = s.state === "SYN-RECEIVED";
       s.state = "SYN-RECEIVED";
       this.record(
         time,
@@ -254,13 +267,10 @@ class Simulation {
         0,
         { retry: !!meta.retry },
       );
-      this.transmit(
-        "server",
-        this.makeSeg(SERVER_ISS, CLIENT_ISS + 1, TCP_FLAGS.SYN | TCP_FLAGS.ACK),
-        { kind: "synack" },
-      );
+      this.sendSynAck(duplicate);
     } else if (meta.kind === "handshake-ack") {
       s.state = "ESTABLISHED";
+      s.timer = null;
       this.record(
         time,
         1,
@@ -268,7 +278,9 @@ class Simulation {
         seg.seq,
         seg.ack,
         seg.flags,
-        "确认号 501 表示已收到服务器的 SYN。纯 ACK 不占序号，两端现在都已建立连接。",
+        meta.retry ? "客户端再次确认 SYN。服务器收到 ACK，握手完成。" :
+          "确认号 501 表示已收到服务器的 SYN。纯 ACK 不占序号，两端现在都已建立连接。",
+        0, meta.retry ? { retry: true } : null,
       );
     } else if (meta.kind === "data") {
       const k = meta.k;
@@ -320,13 +332,18 @@ class Simulation {
         seg.seq,
         seg.ack,
         seg.flags,
-        "客户端结束发送。服务器仍可向客户端发送剩余数据。",
+        meta.retry ? "服务器收到补发的 FIN，进入 CLOSE-WAIT 并回复 ACK。" :
+          "客户端结束发送。服务器仍可向客户端发送剩余数据。",
+        0, meta.retry ? { retry: true } : null,
       );
       this.transmit(
         "server",
         this.makeSeg(SERVER_ISS + 1, seg.seq + 1, TCP_FLAGS.ACK),
         { kind: "fin-ack" },
       );
+      // 服务端按自身应用进度关闭，不依赖对端是否收到了纯 ACK。
+      const delay = Math.min(this.channel.delay, this.rto - this.rtt);
+      this.push({ type: "app-close", time: time + delay });
     } else if (meta.kind === "final-ack") {
       s.state = "CLOSED";
       s.timer = null;
@@ -351,6 +368,7 @@ class Simulation {
     const c = this.client,
       s = this.server;
     if (meta.kind === "synack") {
+      const established = c.state === "ESTABLISHED";
       c.state = "ESTABLISHED";
       c.timer = null; // 握手完成，SYN 计时器停止
       this.record(
@@ -360,12 +378,14 @@ class Simulation {
         seg.seq,
         seg.ack,
         seg.flags,
-        "服务器确认 101，同时给出自己的初始序号 500。客户端已建立连接，服务器仍在等待确认。",
+        meta.retry ? "客户端收到补发的 SYN + ACK，用 ACK 501 应答。" :
+          "服务器确认 101，同时给出自己的初始序号 500。客户端已建立连接，服务器仍在等待确认。",
+        0, meta.retry ? { retry: true } : null,
       );
       this.transmit(
         "client",
         this.makeSeg(CLIENT_ISS + 1, SERVER_ISS + 1, TCP_FLAGS.ACK),
-        { kind: "handshake-ack" },
+        { kind: "handshake-ack", retry: established },
       );
     } else if (meta.kind === "data-ack") {
       const to = this.seqIndex(seg.ack);
@@ -395,6 +415,7 @@ class Simulation {
       if (!c.hasOutstanding()) c.timer = null;
       if (c.sndUna === this.n) this.dataEnd = time;
     } else if (meta.kind === "fin-ack") {
+      c.timer = null;
       c.state = "FIN-WAIT-2";
       this.record(
         time,
@@ -406,6 +427,8 @@ class Simulation {
         "FIN 消耗一个序号，服务器先确认客户端关闭。",
       );
     } else if (meta.kind === "fin-server") {
+      const combined = c.state === "FIN-WAIT-1";
+      c.timer = null;
       c.state = "TIME-WAIT";
       this.record(
         time,
@@ -414,7 +437,10 @@ class Simulation {
         seg.seq,
         seg.ack,
         seg.flags,
-        "服务器也结束发送，等待客户端的最后确认。",
+        combined ? "FIN + ACK 同时确认了客户端的 FIN。客户端直接进入 TIME-WAIT 并回复 ACK。" :
+          meta.retry ? "客户端收到重发的 FIN，进入 TIME-WAIT 并回复 ACK。" :
+          "服务器也结束发送，等待客户端的最后确认。",
+        0, meta.retry ? { retry: true } : null,
       );
       this.transmit(
         "client",
@@ -424,11 +450,43 @@ class Simulation {
     }
   }
 
+  sendSynAck(retry) {
+    this.transmit("server",
+      this.makeSeg(SERVER_ISS, CLIENT_ISS + 1, TCP_FLAGS.SYN | TCP_FLAGS.ACK),
+      { kind: "synack", retry });
+    this.setTimer(this.server, "synack");
+  }
+
+  sendClientFin(retry) {
+    this.transmit("client",
+      this.makeSeg(this.client.seqOf(this.n), SERVER_ISS + 1, TCP_FLAGS.FIN | TCP_FLAGS.ACK),
+      { kind: "fin", retry });
+    this.setTimer(this.client, "fin");
+  }
+
+  sendServerFin(retry) {
+    const s = this.server;
+    s.state = "LAST-ACK";
+    this.transmit("server",
+      this.makeSeg(SERVER_ISS + 1, this.client.seqOf(this.n) + 1, TCP_FLAGS.FIN | TCP_FLAGS.ACK),
+      { kind: "fin-server", retry });
+    // 保留原末次 ACK 丢失场景的计时起点。
+    s.timer = { at: this.now + this.channel.delay + this.rto, kind: "fin" };
+    this.push({ type: "timer", time: s.timer.at, who: "server", ref: s.timer });
+  }
+
   handleTimer(ev) {
     const c = this.client,
       s = this.server;
     if (ev.who === "client") {
       if (c.timer !== ev.ref) return;
+      if (c.state === "FIN-WAIT-1") {
+        // 同一时刻到达的累计确认优先于超时。
+        if (this.queue.some(x => x.time === ev.time && x.type === "arrive" && x.meta.kind === "fin-server")) return;
+        this.record(ev.time, 0, "RTO", null, null, 0, "客户端未收到对 FIN 的确认，超时后重发 FIN。");
+        this.sendClientFin(true);
+        return;
+      }
       if (c.state === "SYN-SENT") {
         this.record(
           ev.time,
@@ -464,6 +522,18 @@ class Simulation {
       // LAST-ACK：服务端重发 FIN，客户端重新确认
       if (s.timer !== ev.ref) return;
       s.timer = null;
+      if (ev.ref.kind === "synack") {
+        // 两端 RTO 相同，第二次握手丢失时，重复 SYN 在本时刻到达，只响应一次。
+        if (this.queue.some(x => x.time === ev.time && x.meta?.kind === "syn")) return;
+        this.record(ev.time, 0, "RTO", null, null, 0, "服务器等不到第三次握手的 ACK，超时重发 SYN + ACK。");
+        this.sendSynAck(true);
+        return;
+      }
+      if (c.state === "FIN-WAIT-2") {
+        this.record(ev.time, 0, "RTO", null, null, 0, "服务器等不到客户端的确认，超时后重发 FIN。");
+        this.sendServerFin(true);
+        return;
+      }
       const end = c.seqOf(this.n);
       this.record(
         ev.time,
@@ -577,39 +647,8 @@ class Simulation {
         // 数据全部确认，客户端主动关闭
         this.stage = 2;
         c.state = "FIN-WAIT-1";
-        const end = c.seqOf(this.n);
-        this.transmit(
-          "client",
-          this.makeSeg(end, SERVER_ISS + 1, TCP_FLAGS.FIN | TCP_FLAGS.ACK),
-          { kind: "fin" },
-        );
-        s.timer = null;
+        this.sendClientFin(false);
       }
-      return;
-    }
-    if (
-      this.stage === 2 &&
-      c.state === "FIN-WAIT-2" &&
-      s.state === "CLOSE-WAIT" &&
-      !this.serverFinSent
-    ) {
-      // 服务端应用随后也关闭：发出 FIN，并启动重传计时
-      this.serverFinSent = true;
-      s.state = "LAST-ACK";
-      const end = c.seqOf(this.n);
-      this.transmit(
-        "server",
-        this.makeSeg(SERVER_ISS + 1, end + 1, TCP_FLAGS.FIN | TCP_FLAGS.ACK),
-        { kind: "fin-server" },
-      );
-      // 计时从该段到达记录时刻起算 RTO（与既有模型一致）
-      s.timer = { at: this.now + this.channel.delay + this.rto, kind: "fin" };
-      this.push({
-        type: "timer",
-        time: s.timer.at,
-        who: "server",
-        ref: s.timer,
-      });
     }
   }
 

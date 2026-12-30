@@ -153,6 +153,12 @@ function summary() {
 }
 function recovery() {
   const e = currentEvent();
+  const loss = run.events.findIndex(x => x.lost && !x.len);
+  if (loss >= 0) {
+    return '<article><h3>控制报文恢复过程</h3><p>点选步骤，对照上方客户端和服务器的处理动作。</p><div class="links">' +
+      controlSteps(loss).map(({ i, label }) => jumpBtn(label, i)).join("") +
+      '</div><p>控制报文重发不计入数据段重传次数。</p></article>';
+  }
   return (
     '<article><div class="rowTitle"><h3>恢复路径</h3><small>当前配置的完整轨迹</small></div><div class="links" style="margin:12px 0"><button data-demo="4">窗口 4 · 超时</button><button data-demo="6">窗口 6 · 快重传</button></div><p>两组均丢失第 2 段。窗口 4 仅有两个后续段，窗口 6 有四个。第 3 个重复 ACK 触发快速重传，模型在本批确认处理后发出补段。</p><div class="links">' +
     run.events
@@ -355,7 +361,8 @@ $("drop").innerHTML = Array.from(
   (_, i) => "<option>" + (i + 1) + "</option>",
 ).join("");
 $("drop").value = "2";
-$("settings").onchange = () => rebuild();
+$("settings").onchange = (event) =>
+  rebuild(event.target.id === "mode" && !!$("mode").selectedOptions[0].closest("optgroup"));
 $("guide").onclick = () => {
   pause();
   $("help").showModal();

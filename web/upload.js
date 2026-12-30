@@ -100,20 +100,24 @@ function explainStep(e) {
 function renderStep(e) {
   const [name, effect, risk] = explainStep(e);
   const p = segment(e);
-  const repeated = e.retry || (e.stage === 2 && e.flag === "ACK" && run.events[index - 1]?.retry);
+  const repeated = e.retry || isFinalReply(index);
   $("stepName").textContent = name;
   $("direction").textContent = p ? (e.dir === 1 ? "客户端 → 服务器" : "服务器 → 客户端") : "本地计时";
   $("outcome").textContent = !p ? "无报文" : e.lost ? "途中丢失" : e.disorder ? "乱序缓存" :
     repeated ? (e.len ? e.flag : "再次发送") + " · 已送达" : "已送达";
   $("outcome").className = e.lost ? "lost" : e.disorder ? "buffered" : "received";
   $("effect").textContent = e.lost && !e.len ? e.note : effect;
-  $("risk").hidden = !risk;
+  $("risk").hidden = !risk || (!e.len && (e.lost || repeated));
   $("riskTitle").textContent = e.lost ? "本次丢失后" : "如果本段丢失";
   $("consequence").textContent = risk;
   $("wireDetails").hidden = !p;
   if (p) $("wireDetails").querySelector("summary").textContent = "TCP 原始字节 · " + p.src.port + " → " + p.dst.port + " · 校验和 0x" + p.send.check.toString(16).padStart(4, "0");
   const loss = run.events.findIndex(x => x.lost);
-  const retry = run.events.findIndex(x => x.retry);
+  renderPeers(e, loss);
+  const combined = loss >= 0 && lossMode(run.events[loss]) === "fin-ack";
+  const retry = combined ? loss + 1 : run.events.findIndex(x => x.retry);
+  $("recoverPart").textContent = combined ? "查看合并确认" : "跳到补发";
+  if (e.stage !== 1 && (e.retry || e.lost || run.events[index-1]?.lost)) $("effect").textContent = e.note;
   $("injectLoss").hidden = e.lost || repeated || !lossMode(e);
   $("failJump").hidden = loss < 0 || index === loss || (index > loss && index < retry);
   $("failJump").dataset.step = loss;
@@ -139,8 +143,10 @@ $("wireDetails").ontoggle = () => { if ($("wireDetails").open) pause(); };
 
 function lossMode(e) {
   if (e.len) return "fast";
-  if (e.bits === 2) return "syn";
-  if (e.stage === 2 && e.dir === 1 && e.bits === 16) return "fin";
+  if (!e.dir || e.stage === 1) return null;
+  if (e.stage === 0) return e.bits === 2 ? "syn" : e.bits === 18 ? "synack" : "handshake-ack";
+  if (e.stage === 2 && e.dir === 1) return e.bits & 1 ? "fin-client" : "fin";
+  if (e.stage === 2 && e.dir === -1) return e.bits & 1 ? "fin-server" : "fin-ack";
   return null;
 }
 $("injectLoss").onclick = () => {
@@ -149,3 +155,85 @@ $("injectLoss").onclick = () => {
   if (e.len) $("drop").value = e.k + 1;
   rebuild(true);
 };
+
+// 只把丢失所在阶段纳入恢复路径，索引直接指向后端事件。
+function isFinalReply(i) {
+  // 第三次挥手丢失时，对补发 FIN 的回复仍是第一次发送末次 ACK。
+  return lossMode(run.events[i]) === "fin" && run.events[i-1]?.retry &&
+    run.events[i-2]?.lost && lossMode(run.events[i-2]) === "fin";
+}
+
+function controlSteps(loss) {
+  const steps = [];
+  for (let i = loss; i < run.events.length; i++) {
+    const e = run.events[i];
+    if (e.stage !== run.events[loss].stage) break;
+    const sender = e.dir === 1 ? "客户端" : "服务器";
+    let label = sender + (e.retry ? "重发 " : "发送 ") + e.flag;
+    if (e.lost) label = e.flag + " 丢失";
+    else if (!e.dir) label = e.flag === "RTO" ? "超时" : "等待结束";
+    else if (e.stage === 2 && e.bits === 17 && e.dir === -1 && run.events[i-1].lost && !e.retry)
+      label = "FIN + ACK 合并确认";
+    else if (isFinalReply(i) || (e.retry && e.bits === 16)) label = "客户端再次确认";
+    else if (e.stage === 2 && e.retry && run.events[i-1].lost) label = "服务器超时重发 FIN";
+    steps.push({ i, label });
+  }
+  return steps;
+}
+
+const lostActions = {
+  syn: ["在等 SYN + ACK。连接计时器到期后，会用相同序号重发 SYN。", "没有收到连接请求，继续监听，不发送任何回复。"],
+  synack: ["没收到服务器的应答。自己的计时器先到期，将重发 SYN。", "已发出 SYN + ACK，正在等确认。收到重复 SYN 后会再次应答。"],
+  "handshake-ack": ["已认为连接建立。本例等待双方就绪，暂不发送数据，不单独给纯 ACK 设置重传计时器。", "尚未收到 ACK，也没有后续数据捎带确认。超时后重发 SYN + ACK。"],
+  "fin-client": ["已经停止发送，等待服务器确认。超时后重发原 FIN。", "没有收到 FIN，仍认为连接已建立，暂不关闭。"],
+  "fin-ack": ["还在等对 FIN 的确认。下一个 FIN + ACK 也可以确认这次关闭。", "已收到 FIN 并回过 ACK。应用结束后会发送带同一确认号的 FIN + ACK。"],
+  "fin-server": ["自己的 FIN 已被确认，继续等服务器结束发送。", "未收到最终确认，计时器到期后会重发 FIN。"],
+  fin: ["已发送最后的 ACK，保留 TIME-WAIT 状态，以便再次确认重复的 FIN。", "没有收到最后的 ACK，不能关闭。超时后将重发 FIN。"],
+};
+
+function peerActions(e) {
+  const mode = lossMode(e);
+  if (e.lost && mode === "fin-ack" && e.right === "LAST-ACK")
+    return [lostActions[mode][0], "已经发出带相同确认号的 FIN + ACK，等待最终确认。"];
+  if (e.lost) return lostActions[mode];
+  if (e.flag === "2 MSL") return ["等待期结束，释放连接。", "已经关闭，无需再发送报文。"];
+  if (!e.dir) {
+    if (e.left === "SYN-SENT") return ["连接超时，重发 SYN。", e.right === "LISTEN" ? "仍未收到请求。" : "仍在等待握手确认。"];
+    if (e.left === "FIN-WAIT-1") return ["关闭请求超时，重发 FIN。", "仍在等待数据或关闭请求。"];
+    if (e.stage === 0) return ["保持已建立状态。", "握手确认超时，重发 SYN + ACK。"];
+    return ["继续等待对方的 FIN。", "关闭确认超时，重发 FIN。"];
+  }
+  switch (mode) {
+    case "syn": return [e.retry ? "用相同序号重新请求连接。" : "发出连接请求，等待应答。", "收到 SYN，回复 SYN + ACK。"];
+    case "synack": return ["收到应答，发送 ACK 501。", "等待客户端确认自己的 SYN。"];
+    case "handshake-ack": return ["已经确认服务器的初始序号。", "收到 ACK，连接建立，可以接收数据。"];
+    case "fin-client": return ["不再发送数据，等待 FIN 被确认。", "收到关闭请求，回复 ACK，仍可向客户端发送数据。"];
+    case "fin-ack": return ["自己的 FIN 已被确认，等待服务器的 FIN。", "已确认客户端的 FIN，等待本地应用关闭。"];
+    case "fin-server": return [
+      run.events[index-1].left === "FIN-WAIT-1" ? "同一段同时确认了我的 FIN 并请求关闭，直接进入 TIME-WAIT，回复 ACK。" :
+      run.events[index-1].left === "TIME-WAIT" ? "收到重复 FIN，再次回复 ACK，重新开始等待 2MSL。" : "收到服务器 FIN，回复最后一个 ACK 并进入 TIME-WAIT。",
+      "发送方向也已关闭，等待最终确认。"];
+    case "fin": return ["保持 TIME-WAIT，应对可能重发的 FIN。", "收到确认，释放连接。"];
+  }
+}
+
+function renderPeers(e, loss) {
+  const active = e.stage !== 1;
+  $("peers").hidden = !active;
+  const path = $("controlPath");
+  path.hidden = !active || loss < 0 || run.events[loss].stage !== e.stage;
+  if (!active) return;
+  const actions = peerActions(e);
+  ["client", "server"].forEach((side, j) => {
+    $(side + "State").textContent = j ? e.right : e.left;
+    $(side + "Action").textContent = actions[j];
+  });
+  if (path.hidden) return;
+  path.replaceChildren(...controlSteps(loss).map(({i, label}) => {
+    const button = document.createElement("button");
+    button.dataset.step = i;
+    button.textContent = label;
+    button.setAttribute("aria-current", String(i === index));
+    return button;
+  }));
+}

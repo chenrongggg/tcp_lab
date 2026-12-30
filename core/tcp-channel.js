@@ -28,7 +28,13 @@ class TcpChannel {
           meta.batchBase === 0
         );
       case "syn":
-        return meta.kind === "syn";
+      case "synack":
+      case "handshake-ack":
+      case "fin-ack":
+      case "fin-server":
+        return meta.kind === this.mode;
+      case "fin-client":
+        return meta.kind === "fin";
       case "fin":
         return meta.kind === "final-ack";
       case "bench":

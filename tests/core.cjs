@@ -279,3 +279,50 @@ for (const example of ["report", "upload"]) {
     }
   });
 }
+
+const controlLoss = [
+  ["syn", 1, "SYN", "SYN-SENT", "LISTEN", "SYN"],
+  ["synack", -1, "SYN + ACK", "SYN-SENT", "SYN-RECEIVED", "SYN"],
+  ["handshake-ack", 1, "ACK", "ESTABLISHED", "SYN-RECEIVED", "SYN + ACK"],
+  ["fin-client", 1, "FIN + ACK", "FIN-WAIT-1", "ESTABLISHED", "FIN + ACK"],
+  ["fin-ack", -1, "ACK", "FIN-WAIT-1", "CLOSE-WAIT", null],
+  ["fin-server", -1, "FIN + ACK", "FIN-WAIT-2", "LAST-ACK", "FIN + ACK"],
+  ["fin", 1, "ACK", "TIME-WAIT", "LAST-ACK", "FIN + ACK"],
+];
+for (const [mode, dir, flag, left, right, firstRetry] of controlLoss) {
+  test("单次控制报文丢失与恢复 " + mode, () => {
+    for (const [rtt, rto] of [[40,240], [100,150], [99,100], [20,500]]) {
+      const {events, retries, request} = simulate({mode, rtt, rto, example:"report"});
+      const lost = events.filter(e => e.lost);
+      assert.equal(lost.length, 1);
+      const [e] = lost;
+      // 极短 RTO 下，服务器可能在 ACK 抵达前就已经发出了 FIN。
+      const sentFin = mode === "fin-ack" && rto - rtt < rtt / 2;
+      assert.deepEqual([e.dir,e.flag,e.left,e.right,e.len], [dir,flag,left,sentFin ? "LAST-ACK" : right,0]);
+      const after = events.slice(events.indexOf(e)+1);
+      if (firstRetry) {
+        const retry = after.find(x => x.retry);
+        assert.equal(retry.flag, firstRetry);
+        const original = events.find(x => x.dir === retry.dir && x.flag === retry.flag && !x.retry && x.stage === retry.stage);
+        assert.deepEqual(segment(original).bytes, segment(retry).bytes);
+        if (mode !== "fin") assert.equal(after[0].flag, "RTO");
+      } else {
+        assert.ok(!after.some(x => x.retry || x.flag === "RTO"));
+        assert.equal(after[0].flag, "FIN + ACK");
+        assert.equal(after[0].ack, e.ack);
+        assert.equal(after[0].left, "TIME-WAIT");
+      }
+      if (mode === "handshake-ack" || mode === "synack") {
+        assert.deepEqual(after.slice(0,4).map(x => x.flag), mode === "synack"
+          ? ["RTO","SYN","SYN + ACK","ACK"] : ["RTO","SYN + ACK","ACK","DATA"]);
+      }
+      assert.equal(retries,0);
+      const data = events.filter(x => x.len);
+      assert.ok(data.every(x => x.left === "ESTABLISHED" && x.right === "ESTABLISHED"));
+      assert.equal(Buffer.from(data.flatMap(x => x.payload)).toString(),request);
+      assert.equal(events.at(-1).left,"CLOSED");
+      assert.equal(events.at(-1).right,"CLOSED");
+      assert.equal(events.at(-1).time - events.at(-2).time,120000);
+    }
+  });
+}

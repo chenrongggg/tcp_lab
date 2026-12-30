@@ -9,7 +9,15 @@
 <section class="hero"><p class="eyebrow">计算机网络课程设计　·　课题三　传输层工作机制分析</p><h1 id="title"></h1><p class="lede" id="lede"></p></section>
 <div id="settings" class="dock">
 <label>传输内容<select id="example"><option value="report">HTTP 提交实验报告</option><option value="upload">HTTP 温度上报</option><option value="plain">通用字节流</option></select></label>
-<label>实验场景<select id="mode"><option value="normal">正常传输</option><option value="fast">指定段丢失</option><option value="timeout">超时重传</option><option value="syn">首次 SYN 丢失</option><option value="fin">末次 ACK 丢失</option></select></label>
+<label>实验场景<select id="mode"><option value="normal">正常传输</option><option value="fast">指定段丢失</option><option value="timeout">超时重传</option><optgroup label="握手丢失">
+<option value="syn">握手 1 · SYN 丢失</option>
+<option value="synack">握手 2 · SYN + ACK 丢失</option>
+<option value="handshake-ack">握手 3 · ACK 丢失</option></optgroup>
+<optgroup label="挥手丢失">
+<option value="fin-client">挥手 1 · FIN 丢失</option>
+<option value="fin-ack">挥手 2 · ACK 丢失</option>
+<option value="fin-server">挥手 3 · FIN 丢失</option>
+<option value="fin">挥手 4 · ACK 丢失</option></optgroup></select></label>
 <label id="dropWrap">丢失段<select id="drop"></select></label>
 <label>窗口<select id="w"><option>2</option><option>4</option><option selected>6</option><option>8</option></select></label>
 <label>段长<select id="mss"><option>1 B</option><option>64 B</option><option selected>128 B</option><option>512 B</option><option>1460 B</option></select></label>
@@ -24,6 +32,11 @@
 <div id="stepInfo">
   <div class="uploadRow"><strong id="stepName"></strong><span id="direction"></span><b id="outcome"></b>
     <button id="injectLoss" hidden>模拟本段丢失</button><button id="failJump" hidden>跳到丢包</button><button id="recoverPart" hidden>跳到补发</button></div>
+  <div id="peers" hidden>
+    <div id="clientSide"><b>客户端</b><code id="clientState"></code><p id="clientAction"></p></div>
+    <div id="serverSide"><b>服务器</b><code id="serverState"></code><p id="serverAction"></p></div>
+  </div>
+  <div id="controlPath" hidden aria-label="丢失与恢复步骤"></div>
   <div class="stepColumns">
     <div><b id="tcpFields"></b><pre id="stepBody"></pre>
       <details id="wireDetails"><summary>查看 TCP 原始字节</summary><pre id="wireBytes"></pre></details>
@@ -46,7 +59,7 @@
 </main>
 <dialog id="help"><form method="dialog"><button style="float:right">关闭</button></form><h2>实验指南</h2>
 <h3>应用实例 · 提交实验报告</h3>点击第 1 段查看请求头，第 2 段起为文件正文。选择指定段丢失，观察乱序缓存，跳到补发后对照收发原文。这里只模拟请求方向，不实际上传文件或模拟 HTTP 响应。切换通用字节流可自由调整段长。
-<h3>01　连接与逐跳转发</h3>点播放或按空格，左右键单步。选中握手第 2 步，查看双端不同的状态；点击设备了解转发行为。切到末次 ACK 丢失后点连接释放，观察 FIN 再发。
+<h3>01　连接与逐跳转发</h3>点播放或按空格，左右键单步。选中握手第 2 步，查看双端不同的状态；点击设备了解转发行为。握手和挥手的每一步均可点“模拟本段丢失”，也可在实验场景中直接选择。点击恢复步骤，比较两端状态。每轮只丢一个段，补发必达。
 <h3>02　滑动窗口与报文</h3>选择指定段丢失、窗口 6、段长 128 B，在滑动窗口中跳到首次缺口。查看乱序缓存，然后切到报文分析，点击字段对照字节，在校验和页翻转一位。
 <h3>03　重传与性能</h3>同样丢失第 2 段，比较窗口 4 和 6 时两种重传路径。拥塞控制页手动触发两类丢包，再到性能对比页导出实验数据。
 <p>每次切换场景或参数都会向后端重新请求一条轨迹。窗口以 MSS 为单位，每段载荷等于一个 MSS。RTO 为固定超时阈值，MSL 取 60 秒。端点显示每步结束状态。</p></dialog>
