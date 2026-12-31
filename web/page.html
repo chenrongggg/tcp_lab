@@ -4,6 +4,7 @@
 <a class="logo" href="/" aria-label="TCP Lab 首页"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d9bff"/><stop offset="1" stop-color="#0055c4"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M5 17h5l4-10 4 18 4-10h5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg><span>TCP Lab</span></a>
 <nav id="nav" aria-label="功能模块"></nav>
 <button id="guide" class="ghost">实验指南</button>
+<button id="chatToggle" class="ghost" aria-controls="chatPanel" aria-expanded="false">学习助手</button>
 </div></header>
 <main>
 <section class="hero"><p class="eyebrow">计算机网络课程设计　·　课题三　传输层工作机制分析</p><h1 id="title"></h1><p class="lede" id="lede"></p></section>
@@ -64,4 +65,11 @@
 <h3>03　重传与性能</h3>同样丢失第 2 段，比较窗口 4 和 6 时两种重传路径。拥塞控制页手动触发两类丢包，再到性能对比页导出实验数据。
 <p>每次切换场景或参数都会向后端重新请求一条轨迹。窗口以 MSS 为单位，每段载荷等于一个 MSS。RTO 为固定超时阈值，MSL 取 60 秒。端点显示每步结束状态。</p></dialog>
 <dialog id="route"><form method="dialog"><button style="float:right">关闭</button></form><div id="routeText"></div></dialog><dialog id="editor"><form method="dialog"><button style="float:right">关闭</button></form><div id="editorBody"></div></dialog>
-<script src="/core/tcp-segment.js"></script><script src="/visual.js"></script><script src="/inspect.js"></script><script src="/experiments.js"></script><script src="/upload.js"></script><script src="/app.js"></script></body></html>
+<aside id="chatPanel" class="chatPanel" aria-label="学习助手" hidden>
+<div class="chatHead"><div><b>学习助手</b><span id="chatSub">结合当前仿真步骤回答问题</span></div><button id="chatClose" class="ghost" aria-label="关闭学习助手">关闭</button></div>
+<div id="chatLog" class="chatLog" aria-live="polite"></div>
+<div id="chatQuick" class="chatQuick"></div>
+<form id="chatForm" class="chatForm"><textarea id="chatInput" rows="2" maxlength="2000" placeholder="输入问题，例如：当前这一步发生了什么？" aria-label="输入问题"></textarea><button id="chatSend" type="submit">发送</button></form>
+<p class="chatTip">Enter 发送，Shift + Enter 换行。回答由大模型生成，仅供学习参考。</p>
+</aside>
+<script src="/core/tcp-segment.js"></script><script src="/visual.js"></script><script src="/inspect.js"></script><script src="/experiments.js"></script><script src="/upload.js"></script><script src="/app.js"></script><script src="/chat.js"></script></body></html>

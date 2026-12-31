@@ -1,2 +1,7 @@
 .DS_Store
 docs_ignore/
+.env
+.idea/
+build/
+out/
+*.iml

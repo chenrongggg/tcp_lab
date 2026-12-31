@@ -12,6 +12,14 @@ node server/server.js
 
 浏览器打开 <http://localhost:3000>（端口可用环境变量 `PORT` 修改）。
 
+## 学习助手（大模型问答）
+
+页面右上角“学习助手”打开侧边对话栏，回答计算机网络知识，并结合当前模块、场景和仿真步骤解释页面内容。后端 `/api/chat` 调用 OpenAI 兼容的 `/chat/completions` 流式接口并转发给前端。
+
+1. 复制 `.env.example` 为 `.env`，填写 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`（DeepSeek、通义、Kimi、Ollama 等兼容 OpenAI 格式的服务均可）。
+2. 重启 `node server/server.js`，点击页面右上角“学习助手”。
+3. `.env` 已写入 `.gitignore`，不会被提交；未配置时对话栏会提示，其他功能不受影响。密钥只保存在后端，前端与仓库中不出现。
+
 ## 演示一次提交实验报告
 
 默认应用示例通过 HTTP/1.1 POST 提交 report.txt。第 1 段是 128 B 请求头，第 2 至 12 段是 1,408 B 的 UTF-8 正文。这里模拟单向请求，服务器返回 TCP 确认，不包含 HTTP 应用响应或实际文件上传。
@@ -48,7 +56,7 @@ node --test tests/core.cjs tests/api.cjs
 
 - `tests/golden.json`：176 组输入的行为基准，核心结果必须与它逐字段一致。只有确认要改变协议行为时才运行 `node tests/regen-golden.cjs` 重新生成。
 - `tests/cases.cjs`：行为基准的输入矩阵。
-- `tests/core.cjs`：核心测试（标准轨迹回归、各场景、穷举、报文段、端点、信道）。
+- `tests/core.cjs`：核心测试（标准轨迹回归、各场景、穷举、报文段、端点、信道、控制报文丢失）。
 - `tests/api.cjs`：后端接口测试。
 
 ## 目录
@@ -57,7 +65,8 @@ node --test tests/core.cjs tests/api.cjs
 |---|---|
 | `core/` | 协议核心：`tcp-segment.js`（报文段与校验和，前后端共用）、`tcp-endpoint.js`（端点）、`tcp-channel.js`（信道）、`simulation.js`（仿真器）、`reno.js`（拥塞模型）、`benchmark.js`（性能对照）、`index.js`（导出） |
 | `server/server.js` | 后端服务：静态资源与 `/api/simulate`、`/api/benchmark`、`/api/reno` 接口，只使用 Node.js 内置模块 |
-| `web/` | 前端页面与脚本：`page.html`、`style.css`、`visual.js`、`inspect.js`、`experiments.js`、`app.js` |
+| `web/` | 前端页面与脚本：`page.html`、`style.css`、`visual.js`、`inspect.js`、`experiments.js`、`upload.js`、`app.js`、`chat.js` |
+| `.env.example` | 学习助手大模型接口配置样例，复制为 `.env` 后填写 |
 | `tests/` | 自动化测试与标准轨迹 |
 | `docs/` | 项目计划与工作进度 |
 
@@ -68,6 +77,7 @@ node --test tests/core.cjs tests/api.cjs
 | `POST /api/simulate` | `{ example?, mode, drop, mss, w, rtt, rto, rate, seed }` | `{ events, n, w, mss, rtt, rto, duration, retries, fast, efficiency, goodput }` |
 | `POST /api/benchmark` | `{ configs?: [[丢包率%, 窗口, RTT ms], ...] }` | `{ columns, rows }` |
 | `POST /api/reno` | `{ actions: ["ok" \| "dup" \| "timeout", ...] }` | `[{ cwnd, ssthresh, state }, ...]` |
+| `POST /api/chat` | `{ messages: [{ role: "user" \| "assistant", content }], context? }` | SSE 流：`data: {"delta": "..."}` 直到 `data: [DONE]` |
 
 示例参数 `example` 取 `report` 或 `upload` 时额外返回 `request` 原文与各数据事件的 `payload` 字节数组。省略或传 `plain` 沿用通用模式。
 
